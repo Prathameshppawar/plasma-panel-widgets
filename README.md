@@ -14,7 +14,7 @@ Left to right: the System Monitor, Docker Containers, Claude Usage.
 ## Install
 
 ```sh
-git clone https://github.com/driveittech-gh/plasma-panel-widgets.git
+git clone https://github.com/prathamesh-bigstrum/plasma-panel-widgets.git
 cd plasma-panel-widgets
 ./install.sh                    # both widgets, or: ./install.sh claude-usage / ./install.sh docker-containers
 ```
