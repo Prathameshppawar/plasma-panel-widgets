@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "System Information",
+        "Description": "Running Docker containers; takes no space in the panel when none are running",
+        "Icon": "network-server",
+        "Id": "local.docker.running",
+        "License": "MIT",
+        "Name": "Docker Containers",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

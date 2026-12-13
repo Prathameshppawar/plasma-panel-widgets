@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "System Information",
+        "Description": "Claude session and weekly usage left, with pace and reset times",
+        "Icon": "speedometer",
+        "Id": "local.claude.usage",
+        "License": "MIT",
+        "Name": "Claude Usage",
+        "Version": "1.1"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
