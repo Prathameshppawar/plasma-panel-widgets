@@ -70,12 +70,19 @@ PlasmoidItem {
         onTriggered: runner.connectSource(root.command)
     }
 
-    // Styled like the System Monitor's text-only face beside it: swatch, label, value.
-    // With nothing running it is zero wide, so the panel shows no trace of it.
-    compactRepresentation: Item {
+    // Styled like the System Monitor's text-only face beside it: a colour swatch and the value, no name.
+    // With nothing running it is zero wide, so the panel shows no trace of it. Clicking opens the list.
+    compactRepresentation: MouseArea {
         Layout.minimumWidth: root.active ? row.implicitWidth + Kirigami.Units.smallSpacing * 2 : 0
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
+
+        hoverEnabled: true
+        cursorShape: root.active ? Qt.PointingHandCursor : Qt.ArrowCursor
+        // The press itself closes an open popup, so go by how it was before the press.
+        property bool wasExpanded: false
+        onPressed: wasExpanded = root.expanded
+        onClicked: root.expanded = !wasExpanded
 
         RowLayout {
             id: row
@@ -90,11 +97,7 @@ PlasmoidItem {
             }
             PlasmaComponents.Label {
                 id: label
-                text: "Docker"
-            }
-            PlasmaComponents.Label {
                 text: root.running.length
-                Layout.leftMargin: Kirigami.Units.smallSpacing
             }
         }
     }

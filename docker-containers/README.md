@@ -1,7 +1,7 @@
 # Docker Containers panel widget (KDE Plasma 6)
 
-Shows **Docker N** in the panel while containers are running, styled like the System Monitor's text-only
-face. With nothing running it is zero wide, so the panel shows no trace of it.
+Shows a blue swatch and the number of running containers in the panel, styled like the System Monitor's
+text-only face. With nothing running it is zero wide, so the panel shows no trace of it.
 
 - **Hover** or **click** for the running containers, grouped by Compose project, with their status and
   memory, and the total memory they use.
