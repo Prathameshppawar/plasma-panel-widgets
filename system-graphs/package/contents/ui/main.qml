@@ -48,18 +48,22 @@ PlasmoidItem {
 
     // Plasma 6.6 builds the panel view only when a popup view exists too: this is it. It draws only
     // while open (the History keeps recording either way).
-    fullRepresentation: Graphs {
-        readings: history
-        active: root.expanded
-        cpuColor: root.cpuColor
-        ramColor: root.ramColor
-        tempColor: root.tempColor
-        downColor: root.downColor
-        upColor: root.upColor
-
+    fullRepresentation: Item {
         Layout.minimumWidth: Kirigami.Units.gridUnit * 34
         Layout.minimumHeight: Kirigami.Units.gridUnit * 20
         Layout.preferredWidth: Layout.minimumWidth
         Layout.preferredHeight: Layout.minimumHeight
+
+        Graphs {
+            anchors.fill: parent
+            anchors.margins: Kirigami.Units.largeSpacing
+            readings: history
+            active: root.expanded
+            cpuColor: root.cpuColor
+            ramColor: root.ramColor
+            tempColor: root.tempColor
+            downColor: root.downColor
+            upColor: root.upColor
+        }
     }
 }
