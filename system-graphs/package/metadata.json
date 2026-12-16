@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "System Information",
+        "Description": "CPU, RAM, temperature and network in the panel, with their last 10 minutes as graphs",
+        "Icon": "utilities-system-monitor",
+        "Id": "local.system.graphs",
+        "License": "MIT",
+        "Name": "System Graphs",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Install or upgrade the Plasma panel widgets in this repository.
-# Usage: ./install.sh [claude-usage|docker-containers]
+# Usage: ./install.sh [claude-usage|docker-containers|system-graphs]
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ALL=(claude-usage docker-containers)
+ALL=(claude-usage docker-containers system-graphs)
 
 if ! command -v kpackagetool6 >/dev/null 2>&1; then
   echo "kpackagetool6 not found: this needs KDE Plasma 6." >&2
@@ -16,13 +16,13 @@ if [ "$#" -eq 0 ]; then
 elif [ "$#" -eq 1 ]; then
   names=("$1")
 else
-  echo "Usage: ./install.sh [claude-usage|docker-containers]" >&2
+  echo "Usage: ./install.sh [claude-usage|docker-containers|system-graphs]" >&2
   exit 1
 fi
 
 for name in "${names[@]}"; do
   case "$name" in
-    claude-usage | docker-containers) ;;
+    claude-usage | docker-containers | system-graphs) ;;
     *)
       echo "Unknown widget '$name'. Use one of: ${ALL[*]}" >&2
       exit 1
@@ -50,7 +50,7 @@ done
 
 echo
 echo "To add a widget: right-click the panel > Add or Manage Widgets, then search for"
-echo "\"Claude Usage\" or \"Docker Containers\"."
+echo "\"Claude Usage\", \"Docker Containers\" or \"System Graphs\"."
 if [ "$upgraded" -eq 1 ]; then
   echo
   echo "An existing widget was upgraded. It takes effect after:"
