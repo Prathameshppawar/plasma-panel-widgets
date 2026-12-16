@@ -19,19 +19,9 @@ PlasmoidItem {
     History { id: history }
 
     preferredRepresentation: compactRepresentation
-    toolTipMainText: "System Graphs"
-    toolTipSubText: tooltipText()
-    toolTipTextFormat: Text.RichText
-
-    function tooltipText() {
-        const lines = [
-            "CPU: " + history.cpu.formattedValue,
-            "RAM used: " + history.ram.formattedValue
-        ]
-        if (typeof history.temp.value === "number") lines.push("Temperature: " + history.temp.formattedValue)
-        lines.push("Download: " + history.down.formattedValue, "Upload: " + history.up.formattedValue)
-        return lines.join("<br>")
-    }
+    // Plasma's own text tooltip stays away: pointing at the widget shows the graphs (below).
+    toolTipMainText: ""
+    toolTipSubText: ""
 
     compactRepresentation: Compact {
         readings: history
@@ -44,21 +34,39 @@ PlasmoidItem {
         property bool wasExpanded: false
         onPressed: wasExpanded = root.expanded
         onClicked: root.expanded = !wasExpanded
+
+        // Pointing at the widget shows the graphs too. Unlike the clicked popup this never takes the
+        // keyboard; interactive keeps it open while the pointer is on the graphs.
+        PlasmaCore.ToolTipArea {
+            anchors.fill: parent
+            active: !root.expanded
+            interactive: true
+            timeout: -1
+            location: Plasmoid.location
+            mainItem: Loader {
+                sourceComponent: root.fullRepresentation
+                Layout.minimumWidth: implicitWidth
+                Layout.minimumHeight: implicitHeight
+            }
+        }
     }
 
-    // Plasma 6.6 builds the panel view only when a popup view exists too: this is it. It draws only
-    // while open (the History keeps recording either way).
+    // The same view for pointing at the widget and for clicking it. It draws only while it is on screen
+    // (the History keeps recording either way). Plasma 6.6 builds the panel view only when this exists.
     fullRepresentation: Item {
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 34
-        Layout.minimumHeight: Kirigami.Units.gridUnit * 20
-        Layout.preferredWidth: Layout.minimumWidth
-        Layout.preferredHeight: Layout.minimumHeight
+        id: view
+        implicitWidth: Kirigami.Units.gridUnit * 34
+        implicitHeight: Kirigami.Units.gridUnit * 20
+        Layout.minimumWidth: implicitWidth
+        Layout.minimumHeight: implicitHeight
+        Layout.preferredWidth: implicitWidth
+        Layout.preferredHeight: implicitHeight
 
         Graphs {
             anchors.fill: parent
             anchors.margins: Kirigami.Units.largeSpacing
             readings: history
-            active: root.expanded
+            active: view.Window.visibility !== Window.Hidden
             cpuColor: root.cpuColor
             ramColor: root.ramColor
             tempColor: root.tempColor

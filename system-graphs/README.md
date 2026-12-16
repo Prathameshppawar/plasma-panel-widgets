@@ -7,12 +7,12 @@ swatch and the value for each, but it needs no sensor setup: it reads fixed sens
 - **Panel**: CPU usage, RAM used, CPU temperature (left out when the machine reports none), and download
   over upload (stacked on two small rows, sharing one swatch). In a vertical panel the entries are stacked;
   in a narrow one the network rates can be cut off.
-- **Click** to open the graphs: CPU, RAM, temperature and network (download and upload together) over the
-  last 10 minutes, each with its latest reading and peak. Point at any graph to mark the same moment in
-  all four and see the readings from then.
-- **Hover** for the readings with their names.
+- **Hover or click** for the graphs: CPU, RAM, temperature and network (download and upload together) over
+  the last 10 minutes, each with its latest reading and peak. Point at any graph to mark the same moment in
+  all four and see the readings from then. Hovering never takes the keyboard from what you're typing;
+  clicking keeps the graphs open until you click elsewhere.
 - The last 10 minutes are kept in memory only, from the moment the widget loads, and are not written
-  anywhere. The graphs are not repainted while the popup is closed.
+  anywhere. The graphs are not repainted while they are closed.
 - Sensors used: `cpu/all/usage`, `memory/physical/used` (and `/total`), `cpu/all/averageTemperature`,
   `network/all/download`, `network/all/upload`, read once a second.
 
