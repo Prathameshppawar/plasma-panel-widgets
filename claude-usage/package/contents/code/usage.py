@@ -8,8 +8,12 @@ Two sources; the newest wins:
    login token from ~/.claude/.credentials.json and sends it only to api.anthropic.com. It never
    renews the login (that could sign Claude Code out) and never writes the token anywhere.
 
-The last live answer (numbers only) is kept in ~/.cache/claude-usage-widget/state.json.
+The last live answer (numbers only) is kept in ~/.cache/claude-usage-widget/state.json, together with
+a small record of how much of the weekly figure was used on weekends (see track_weekend).
 Everything read here is internal to Claude Code, so every field is treated as optional.
+
+All pace arithmetic lives here, not in the QML: the weekly pace counts only weekday time (Mon to Fri,
+local time zone), the 5-hour session counts plain clock time.
 """
 
 import json
@@ -18,13 +22,17 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 MIN_AGE_MS = 5 * 60 * 1000  # don't ask Anthropic when the newest numbers are younger than this
 RETRY_MS = 5 * 60 * 1000  # wait between live checks, whatever their outcome
 SLOW_DOWN_MS = 15 * 60 * 1000  # minimum wait after Anthropic answers 429
 MAX_WAIT_MS = 60 * 60 * 1000
+SESSION_MS = 5 * 3600 * 1000
+WEEK_MS = 7 * 86400 * 1000
+SAME_RESET_MS = 10 * 60 * 1000  # reset times this close are the same window (the API's are slightly off)
+MIN_ELAPSED = 0.1  # no forecast in the first tenth of the window, where it is noise
 
 
 def now_ms():
@@ -96,7 +104,7 @@ def check_live(state, now):
             "Authorization": "Bearer " + token,
             "anthropic-beta": "oauth-2025-04-20",
             "Accept": "application/json",
-            "User-Agent": "claude-usage-plasma-widget/1.1",
+            "User-Agent": "claude-usage-plasma-widget/1.2",
         },
     )
     try:
@@ -155,9 +163,138 @@ def scoped_limits(limits):
     return result
 
 
+# --- Time that counts -------------------------------------------------------------------------------
+# The weekly window's pace counts weekday time only: an idle weekend is not "elapsed". Days are walked
+# as local calendar days, so a 23 or 25 hour day (daylight saving) is counted as it really was.
+
+
+def local_date(ms):
+    return datetime.fromtimestamp(ms / 1000).date()
+
+
+def midnight_ms(day):
+    return round(datetime(day.year, day.month, day.day).timestamp() * 1000)
+
+
+def is_weekday(day):
+    return day.weekday() < 5
+
+
+def active_ms(a, b, weekdays):
+    """Milliseconds between a and b that count: weekday time, or all of it when weekdays is false."""
+    if b <= a:
+        return 0
+    if not weekdays:
+        return b - a
+    total = 0
+    day = local_date(a)
+    while midnight_ms(day) < b:
+        if is_weekday(day):
+            total += max(0, min(b, midnight_ms(day + timedelta(days=1))) - max(a, midnight_ms(day)))
+        day += timedelta(days=1)
+    return total
+
+
+def add_active_ms(t, ms, weekdays):
+    """The moment when ms more counting time has passed after t, skipping weekends."""
+    if not weekdays:
+        return t + ms
+    day = local_date(t)
+    while True:
+        if is_weekday(day):
+            begin = max(t, midnight_ms(day))
+            room = midnight_ms(day + timedelta(days=1)) - begin
+            if ms <= room:
+                return begin + ms
+            ms -= max(0, room)
+        day += timedelta(days=1)
+
+
+def ends_at_ms(reset, weekdays):
+    """The last moment of counting time before the reset (a Saturday reset: Saturday 00:00)."""
+    if not weekdays:
+        return reset
+    t = reset
+    while True:
+        day = local_date(t - 1)
+        if is_weekday(day):
+            return t
+        t = midnight_ms(day)
+
+
+def pace(used, resets_at, length_ms, weekdays, weekend_used, now):
+    """(evenUsed, forecast) for one window, or (None, None) once it has reset or when unknown.
+
+    evenUsed: percent used if usage were spread evenly over the counting time, starting from what was
+    already used at weekends (weekend_used). forecast: where the average weekday pace leads.
+    """
+    if used is None or resets_at is None or resets_at <= now:
+        return None, None
+    start = resets_at - length_ms
+    total = active_ms(start, resets_at, weekdays)
+    if total <= 0:
+        return None, None
+    w = min(max(weekend_used, 0), 100) if weekdays else 0
+    elapsed = active_ms(start, min(now, resets_at), weekdays)
+    even = w + (100 - w) * elapsed / total
+    if elapsed / total < MIN_ELAPSED:
+        return even, None
+    rate = max(0, used - w) / elapsed  # percent per counting millisecond
+    projected = used + rate * (total - elapsed)
+    runs_out = None
+    if used >= 100:
+        runs_out = now
+    elif projected > 100:
+        runs_out = add_active_ms(now, (100 - used) / rate, weekdays)
+    return even, {
+        "projected": projected,
+        "runsOutAtMs": runs_out,
+        "earlyMs": 0 if runs_out is None else active_ms(runs_out, resets_at, weekdays),
+        "activeMs": total,
+        "endsAtMs": ends_at_ms(resets_at, weekdays),
+    }
+
+
+def number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def track_weekend(state, weekly, fetched_at):
+    """Percent of the weekly figure that was used on weekends; keeps its record in state["weekly"].
+
+    The reading alone can't say when the use happened, so each new reading's increase is split by how
+    much of the time since the previous reading was weekend. With no record at all (first run, mid
+    window) the past is unknown: start at 0 and don't split. Returns (weekend_used, changed).
+    """
+    used, reset, fetched_at = number(weekly.get("used")), number(weekly.get("resetsAtMs")), number(fetched_at)
+    if used is None or reset is None or fetched_at is None:
+        return 0, False
+    old = state.get("weekly") if isinstance(state.get("weekly"), dict) else {}
+    old_reset, at, before, weekend = (number(old.get(k)) for k in ("resetsAtMs", "atMs", "used", "weekendUsed"))
+    if old_reset is None or at is None or before is None:
+        record = {"resetsAtMs": reset, "atMs": fetched_at, "used": used, "weekendUsed": 0}
+    else:
+        new_window = abs(reset - old_reset) > SAME_RESET_MS
+        if new_window:  # everything since it began counts, split the same way
+            at, before, weekend = reset - WEEK_MS, 0, 0
+        weekend = min(max(weekend or 0, 0), before)
+        if fetched_at <= at:
+            return (0 if new_window else weekend), False  # nothing newer than the record
+        if used >= before:
+            weekend_share = 1 - active_ms(at, fetched_at, True) / (fetched_at - at)
+            weekend += (used - before) * weekend_share
+        # A figure that went down: take it as it is and keep the weekend part within it.
+        weekend = min(weekend, used)
+        record = {"resetsAtMs": reset, "atMs": fetched_at, "used": used, "weekendUsed": weekend}
+    changed = state.get("weekly") != record
+    state["weekly"] = record
+    return record["weekendUsed"], changed
+
+
 def main(check_now=False):
     now = now_ms()
-    state = read_json(state_path()) or {}
+    state = read_json(state_path())
+    state = state if isinstance(state, dict) else {}
     sources = [s for s in (claude_code_copy(), (state.get("fetchedAtMs"), state.get("usage"))) if s and s[0] and isinstance(s[1], dict)]
     newest = max(sources, key=lambda s: s[0], default=None)
 
@@ -173,14 +310,23 @@ def main(check_now=False):
         return {"ok": False, "error": "No usage yet: open Claude Code once", "liveError": state.get("liveError")}
 
     fetched_at, usage = newest
+    session, weekly = window(usage.get("five_hour")), window(usage.get("seven_day"))
+    weekend_used = 0
+    if weekly:
+        weekend_used, changed = track_weekend(state, weekly, fetched_at)
+        if changed:
+            write_state(state)
+    for win, length, weekdays in ((session, SESSION_MS, False), (weekly, WEEK_MS, True)):
+        if win:
+            win["evenUsed"], win["forecast"] = pace(win["used"], win["resetsAtMs"], length, weekdays, weekend_used if weekdays else 0, now)
     live_error = state.get("liveError") if now - fetched_at > MIN_AGE_MS else None
     if live_error == "login-expired" and login_expires_at is None:
         login_expires_at = login()[1]
     return {
         "ok": True,
         "fetchedAtMs": fetched_at,
-        "session": window(usage.get("five_hour")),
-        "weekly": window(usage.get("seven_day")),
+        "session": session,
+        "weekly": weekly,
         "scoped": scoped_limits(usage.get("limits")),
         "liveError": live_error,  # why the numbers are old, when they are
         "loginExpiresAtMs": login_expires_at if live_error == "login-expired" else None,

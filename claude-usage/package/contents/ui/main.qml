@@ -20,8 +20,8 @@ PlasmoidItem {
     readonly property string scriptPath: decodeURIComponent(Qt.resolvedUrl("../code/usage.py").toString().replace(/^file:\/\//, ""))
     readonly property string command: "python3 -I '" + scriptPath + "'"
     readonly property var windows: [
-        { letter: "S", key: "session", title: "Session (5 h)", lengthMs: 5 * 3600000 },
-        { letter: "W", key: "weekly", title: "Weekly", lengthMs: 7 * 86400000 }
+        { letter: "S", key: "session", title: "Session (5 h)" },
+        { letter: "W", key: "weekly", title: "Weekly" }
     ]
 
     preferredRepresentation: compactRepresentation
@@ -45,34 +45,20 @@ PlasmoidItem {
     function shownOf(w) { return showUsed ? usedOf(w) : leftOf(w) }
     function percentText(value) { return isNaN(value) ? "–" : Math.round(value) + "%" }
 
-    // Share of the window still to run, 0..1; NaN when unknown.
-    function timeLeftOf(w, lengthMs) {
-        if (!w || w.resetsAtMs === null || hasReset(w)) return NaN
-        return Math.max(0, Math.min(1, (w.resetsAtMs - now) / lengthMs))
+    // Where the bar would stand if usage were spread evenly until the reset; NaN when unknown.
+    // usage.py works out evenUsed (the weekly one counts weekday time only).
+    function markOf(w) {
+        if (!w || hasReset(w) || w.evenUsed === null || w.evenUsed === undefined) return NaN
+        return showUsed ? w.evenUsed / 100 : 1 - w.evenUsed / 100
     }
-    // Where the bar would stand if usage were spread evenly until the reset.
-    function markOf(w, lengthMs) {
-        const timeLeft = timeLeftOf(w, lengthMs)
-        return showUsed ? 1 - timeLeft : timeLeft
-    }
-    // Forecast at the average pace since the window began; null in its first tenth, where it is noise.
-    function forecastOf(w, lengthMs) {
-        const timeLeft = timeLeftOf(w, lengthMs)
-        if (isNaN(timeLeft) || 1 - timeLeft < 0.1) return null
-        const elapsedMs = (1 - timeLeft) * lengthMs
-        const projected = w.used / (1 - timeLeft)
-        let runsOutAtMs = null
-        if (w.used >= 100) runsOutAtMs = now
-        else if (projected > 100) runsOutAtMs = now + (100 - w.used) * elapsedMs / w.used
-        return { projected: projected, runsOutAtMs: runsOutAtMs, earlyMs: runsOutAtMs === null ? 0 : w.resetsAtMs - runsOutAtMs }
-    }
+    function forecastOf(w) { return !w || hasReset(w) ? null : (w.forecast || null) }
     // -1 no data; 0 fine; 1 on course to (nearly) hit the limit, or low;
     // 2 low and running out well before the reset, or almost gone.
-    function levelOf(w, lengthMs) {
+    function levelOf(w) {
         const left = leftOf(w)
         if (isNaN(left)) return -1
-        const forecast = forecastOf(w, lengthMs)
-        if (left <= 5 || (left <= 25 && forecast && forecast.earlyMs > lengthMs * 0.05)) return 2
+        const forecast = forecastOf(w)
+        if (left <= 5 || (left <= 25 && forecast && forecast.earlyMs > forecast.activeMs * 0.05)) return 2
         if (left <= 15 || (forecast && forecast.projected >= 90)) return 1
         return 0
     }
@@ -105,20 +91,24 @@ PlasmoidItem {
         return date.toLocaleDateString(Qt.locale(), "ddd d MMM") + ", " + time
     }
 
-    function paceText(w, lengthMs) {
-        const forecast = forecastOf(w, lengthMs)
+    function paceText(w) {
+        const forecast = forecastOf(w)
         if (!forecast) return ""
         if (w.used >= 100) return "<br>Limit reached"
+        // A window that resets at the weekend has its last working moment at the end of Friday; after that there is nothing to forecast.
+        const endsFriday = forecast.endsAtMs < w.resetsAtMs
+        if (endsFriday && now >= forecast.endsAtMs) return ""
+        const end = endsFriday ? "the end of Friday" : "the reset"
         if (forecast.runsOutAtMs !== null)
-            return "<br>At this pace it runs out " + whenText(forecast.runsOutAtMs) + ", " + durationText(forecast.earlyMs) + " before the reset"
-        return "<br>At this pace: about " + Math.round(forecast.projected) + "% used by the reset"
+            return "<br>At this pace it runs out " + whenText(forecast.runsOutAtMs) + ", " + durationText(forecast.endsAtMs - forecast.runsOutAtMs) + " before " + end
+        return "<br>At this pace: about " + Math.round(forecast.projected) + "% used by " + end
     }
-    function windowText(title, w, lengthMs, withReset) {
+    function windowText(title, w, withPace, withReset) {
         if (!w) return "<b>" + title + "</b>: not reported"
         const text = "<b>" + title + "</b>: " + percentText(leftOf(w)) + " left (" + percentText(usedOf(w)) + " used)"
         if (!withReset || w.resetsAtMs === null) return text
         if (hasReset(w)) return text + "<br>reset " + whenText(w.resetsAtMs)
-        return text + "<br>resets " + whenText(w.resetsAtMs) + ", in " + durationText(w.resetsAtMs - now) + (lengthMs ? paceText(w, lengthMs) : "")
+        return text + "<br>resets " + whenText(w.resetsAtMs) + ", in " + durationText(w.resetsAtMs - now) + (withPace ? paceText(w) : "")
     }
     function liveErrorText() {
         switch (usage.liveError) {
@@ -134,11 +124,11 @@ PlasmoidItem {
     }
     function tooltipText() {
         if (!usage) return error || "Reading usage…"
-        const weekly = [windowText(windows[1].title, usage.weekly, windows[1].lengthMs, true)]
+        const weekly = [windowText(windows[1].title, usage.weekly, true, true)]
         for (const scoped of usage.scoped || []) {
             // Show the scoped reset only when it differs from the weekly one.
             const sameReset = usage.weekly && Math.abs((scoped.resetsAtMs || 0) - (usage.weekly.resetsAtMs || 0)) < 60000
-            weekly.push(windowText("Weekly, " + scoped.name, scoped, 0, !sameReset))
+            weekly.push(windowText("Weekly, " + scoped.name, scoped, false, !sameReset))
         }
         const footer = []
         if (usage.fetchedAtMs) {
@@ -149,8 +139,9 @@ PlasmoidItem {
         if (live) footer.push(live)
         if (error) footer.push(error)
         footer.push("Mark on each bar: an even pace until the reset")
+        footer.push("Weekends are left out of the weekly pace")
         footer.push("Click to show " + (showUsed ? "what is left" : "what is used"))
-        return [windowText(windows[0].title, usage.session, windows[0].lengthMs, true), weekly.join("<br>"), "<i>" + footer.join("<br>") + "</i>"].join("<br><br>")
+        return [windowText(windows[0].title, usage.session, true, true), weekly.join("<br>"), "<i>" + footer.join("<br>") + "</i>"].join("<br><br>")
     }
 
     P5Support.DataSource {
@@ -228,7 +219,7 @@ PlasmoidItem {
                     id: row
                     required property var modelData
                     readonly property var win: root.usage ? root.usage[modelData.key] : null
-                    readonly property int level: root.levelOf(win, modelData.lengthMs)
+                    readonly property int level: root.levelOf(win)
                     spacing: Kirigami.Units.smallSpacing
                     opacity: root.stale ? 0.5 : 1
 
@@ -263,7 +254,7 @@ PlasmoidItem {
                         }
                         // Even-pace mark: a bar short of it (left view) means usage is outrunning the clock.
                         Rectangle {
-                            readonly property real mark: root.markOf(row.win, row.modelData.lengthMs)
+                            readonly property real mark: root.markOf(row.win)
                             visible: !isNaN(mark)
                             x: Math.round(parent.width * mark - width / 2)
                             anchors.verticalCenter: parent.verticalCenter
