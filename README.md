@@ -15,7 +15,7 @@ Left to right: System Graphs, Docker Containers, Claude Usage.
 ## Install
 
 ```sh
-git clone https://github.com/prathamesh-bigstrum/plasma-panel-widgets.git
+git clone https://github.com/Prathameshppawar/plasma-panel-widgets.git
 cd plasma-panel-widgets
 ./install.sh                    # all three, or one: ./install.sh claude-usage / docker-containers / system-graphs
 ```
