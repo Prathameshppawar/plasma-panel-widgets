@@ -29,17 +29,29 @@ def to_bytes(text):
     return int(float(match.group(1)) * UNITS[match.group(2).upper()])
 
 
+def health_of(status):
+    """'Up 3 hours (healthy)' -> 'healthy'; 'none' when Docker reports no healthcheck result."""
+    match = re.search(r"\((healthy|unhealthy|health: starting)\)", status)
+    return match.group(1).removeprefix("health: ") if match else "none"
+
+
 def main():
     if not shutil.which("docker"):
         return {"running": []}
-    listing = docker("ps", "--format", '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Label "com.docker.compose.project"}}', timeout=5)
+    columns = '{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Label "com.docker.compose.project"}}'
+    listing = docker("ps", "--format", columns, timeout=5)
     if not listing:
         return {"running": []}
 
     running = []
     for line in listing.splitlines():
-        name, image, status, project = (line.split("\t") + [""] * 4)[:4]
-        running.append({"name": name, "image": image, "status": status, "project": project})
+        name, image, state, status, project = (line.split("\t") + [""] * 5)[:5]
+        # `docker ps` also lists paused and restarting containers; the panel marks those apart.
+        if state not in ("paused", "restarting"):
+            state = "running"
+        running.append(
+            {"name": name, "image": image, "status": status, "project": project, "state": state, "health": health_of(status)}
+        )
 
     # Memory per container; `docker stats` samples for about a second, so only when something runs.
     stats = docker("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}", timeout=10) or ""
